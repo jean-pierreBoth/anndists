@@ -489,7 +489,8 @@ macro_rules! implementDistJensenShannon (
                         dist += vb[i] * (vb[i]/mean_ab).ln();
                     }
                 }
-                (0.5 * dist).sqrt() as f32
+                // rounding can give a negative sum when va and vb are nearly equal
+                (0.5 * dist).max(0.).sqrt() as f32
             } // end eval
         }  // end impl Distance<$ty>
     )  // end of pattern matching on ty
@@ -1210,6 +1211,20 @@ mod tests {
         //
         log::info!("dist eval {:?} ", dist_eval);
         println!("dist eval  {:?} ", dist_eval);
+    }
+
+    #[test]
+    fn test_jensenshannon_nearly_equal() {
+        let mut rng = rand::rng();
+        let between = Uniform::<f32>::try_from(0.1..1.0).unwrap();
+        for _ in 0..200 {
+            let mut p_data: Vec<f32> = (0..19).map(|_| between.sample(&mut rng)).collect();
+            let sum: f32 = p_data.iter().sum();
+            p_data.iter_mut().for_each(|x| *x /= sum);
+            let q_data: Vec<f32> = p_data.iter().map(|x| x * (1. + f32::EPSILON)).collect();
+            let dist = DistJensenShannon.eval(&p_data, &q_data);
+            assert!((0. ..1.0e-3).contains(&dist), "dist {dist}");
+        }
     }
 
     #[allow(unused)]
