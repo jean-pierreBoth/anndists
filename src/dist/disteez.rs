@@ -6,7 +6,7 @@
 use simdeez::*;
 use simdeez::{prelude::*, simd_runtime_generate};
 
-use super::distances::M_MIN;
+use super::distances::{M_MIN, max_normalized_sum};
 
 simd_runtime_generate!(
     pub(super) fn distance_l1_f32_simdeez(va: &[f32], vb: &[f32]) -> f32 {
@@ -97,7 +97,7 @@ simd_runtime_generate!(
         for i in 0..a.len() {
             dot += a[i] * b[i];
         }
-        assert!(dot <= 1.000002);
+        assert!(dot <= max_normalized_sum(va.len()));
         (1. - dot).max(0.)
     }
 );
@@ -130,7 +130,7 @@ simd_runtime_generate!(
         for i in 0..a.len() {
             dist += a[i].sqrt() * b[i].sqrt();
         }
-        assert!(1. - dist >= -0.000001);
+        assert!(dist <= max_normalized_sum(va.len()));
         dist = (1. - dist).max(0.).sqrt();
         dist
     }

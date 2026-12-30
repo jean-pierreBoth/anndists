@@ -270,15 +270,23 @@ macro_rules! implementDotDistance(
     ) // end of matching
 );
 
+/// The sum computed by DistDot and DistHellinger is at most 1 for normalized vectors,
+/// but normalizing and summing n terms in f32 can bring it above 1 by n * f32::EPSILON.
+/// A larger value means that the vectors were not normalized.
+#[inline]
+pub(super) fn max_normalized_sum(n: usize) -> f32 {
+    1.000002 + n as f32 * f32::EPSILON
+}
+
 #[allow(unused)]
 fn scalar_dot_f32(va: &[f32], vb: &[f32]) -> f32 {
-    let dot = 1.
-        - va.iter()
-            .zip(vb.iter())
-            .map(|t| (*t.0 * *t.1))
-            .fold(0., |acc, t| (acc + t));
-    assert!(dot >= -0.000002);
-    dot.max(0.)
+    let dot = va
+        .iter()
+        .zip(vb.iter())
+        .map(|t| (*t.0 * *t.1))
+        .fold(0., |acc, t| (acc + t));
+    assert!(dot <= max_normalized_sum(va.len()));
+    (1. - dot).max(0.)
 }
 
 impl Distance<f32> for DistDot {
@@ -300,7 +308,7 @@ impl Distance<f32> for DistDot {
                         distance_dot_f32_simdeez(va, vb)
                     }
                     else {
-                        scalar_l2_f32(va, vb)
+                        scalar_dot_f32(va, vb)
                     }
                 }
             } else if #[cfg(feature = "stdsimd")] {
@@ -383,7 +391,7 @@ impl Distance<f32> for DistHellinger {
             .map(|t| ((*t.0) * (*t.1)).sqrt())
             .fold(0., |acc, t| acc + t);
         // if too far away from >= panic else reset!
-        assert!(1. - dist >= -0.000001);
+        assert!(dist <= max_normalized_sum(va.len()));
         dist = (1. - dist).max(0.).sqrt();
         dist
     } // end of eval
@@ -928,6 +936,44 @@ mod tests {
             "dot  cos avec prenormalisation  = {:?} ,  avec for {:?}",
             dot, dcos
         );
+    }
+
+    // Rounding can bring the dot product of a normalized vector with itself above 1.
+    #[test]
+    fn test_dot_same_vector() {
+        let mut rng = rand::rng();
+        let between = Uniform::<f32>::try_from(-1.0..1.0).unwrap();
+        for dim in [3, 16, 100, 384, 1536, 4096, 20_000] {
+            for _ in 0..50 {
+                let mut v: Vec<f32> = (0..dim).map(|_| between.sample(&mut rng)).collect();
+                l2_normalize(&mut v);
+                let dist = DistDot.eval(&v, &v);
+                assert!((0. ..1.0e-4).contains(&dist), "dim {dim} dist {dist}");
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_dot_not_normalized() {
+        let v = vec![0.1_f32; 384];
+        DistDot.eval(&v, &v);
+    }
+
+    #[test]
+    fn test_hellinger_same_vector() {
+        let mut rng = rand::rng();
+        let between = Uniform::<f32>::try_from(0.0..1.0).unwrap();
+        for dim in [3, 16, 100, 384, 1536, 4096, 20_000] {
+            for _ in 0..50 {
+                let mut p: Vec<f32> = (0..dim).map(|_| between.sample(&mut rng)).collect();
+                let sum: f32 = p.iter().sum();
+                p.iter_mut().for_each(|x| *x /= sum);
+                // the square root turns a rounding error of 1.e-5 into 3.e-3
+                let dist = DistHellinger.eval(&p, &p);
+                assert!((0. ..1.0e-2).contains(&dist), "dim {dim} dist {dist}");
+            }
+        }
     }
 
     #[test]
