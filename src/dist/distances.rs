@@ -261,12 +261,10 @@ macro_rules! implementDotDistance(
         fn eval(&self, va:&[$ty], vb: &[$ty]) -> f32 {
             assert_eq!(va.len(), vb.len());
             //
-            let zero:f32 = 0f32;
-            // to // by rayon
             let dot = va.iter().zip(vb.iter()).map(|t| (*t.0 * *t.1) as f32).fold(0., |acc , t| (acc + t));
             //
-            assert(dot <= 1.);
-            return  1. - dot;
+            assert!(dot <= 1.000002);
+            return  (1. - dot).max(0.);
         } // end of function
       } // end of impl block
     ) // end of matching
@@ -279,8 +277,8 @@ fn scalar_dot_f32(va: &[f32], vb: &[f32]) -> f32 {
             .zip(vb.iter())
             .map(|t| (*t.0 * *t.1))
             .fold(0., |acc, t| (acc + t));
-    assert!(dot >= 0.);
-    dot
+    assert!(dot >= -0.000002);
+    dot.max(0.)
 }
 
 impl Distance<f32> for DistDot {

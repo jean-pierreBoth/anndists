@@ -28,7 +28,7 @@ The crate provides:
 
 ## Implementation
 
-Simd support is provided with the [simdeez](https://crates.io/crates/simdeez) crate on Intel and partial implementation with **std::simd** for general case.
+Simd support is provided with the [simdeez](https://crates.io/crates/simdeez) crate on Intel and  with **std::simd** for general case.
 
 ## Building
 
@@ -55,6 +55,8 @@ Version 0.1.4:  simdeez switched to 2.0.0. Added *distance_jaccard_u16_32_simd* 
 
 Version 0.1.5:  simdeez dep updated to 3.0 for avx512 support.  
                 Bug fix in disteez. Added support for aarch64, tested by Jianshu Zhao
+
+Version 0.1.6:  remove unused deps. precision fix in default (no simd used) DistDot for f32.
 
 ## Contributions
 

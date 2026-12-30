@@ -3,15 +3,13 @@
 // for logging (debug mostly, switched at compile time in cargo.toml)
 use env_logger::Builder;
 
-use lazy_static::lazy_static;
+use std::sync::LazyLock;
 
 pub mod dist;
 
 pub mod prelude;
 
-lazy_static! {
-    static ref LOG: u64 = init_log();
-}
+static _LOG: LazyLock<u64> = LazyLock::new(init_log);
 
 // install a logger facility
 #[allow(unused)]
