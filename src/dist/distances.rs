@@ -1077,7 +1077,6 @@ mod tests {
     } // end test_dist_ext_float
 
     #[test]
-
     fn test_my_closure() {
         //        use hnsw_rs::dist::Distance;
         let weight = [0.1, 0.8, 0.1];
