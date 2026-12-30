@@ -1146,6 +1146,28 @@ mod tests {
         assert!((dist_eval - dist_test).abs() < 1.0e-5);
     }
 
+    // A null probability must have the same effect wherever it is in the vector.
+    #[test]
+    fn test_jeffreys_zeros() {
+        for length in 2..40 {
+            for zero in 0..length {
+                let p_data = vec![1. / length as f32; length];
+                let mut q_data = vec![1. / (length - 1) as f32; length];
+                q_data[zero] = 0.;
+                let mut dist_test = 0.;
+                for i in 0..length {
+                    dist_test += (p_data[i] - q_data[i])
+                        * (p_data[i].max(M_MIN) / q_data[i].max(M_MIN)).ln();
+                }
+                let dist_eval = DistJeffreys.eval(&p_data, &q_data);
+                assert!(
+                    (dist_eval - dist_test).abs() < 1.0e-4 * dist_test,
+                    "length {length} zero at {zero} : {dist_eval} {dist_test}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn test_jensenshannon() {
         init_log();

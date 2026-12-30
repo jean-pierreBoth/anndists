@@ -167,9 +167,7 @@ simd_runtime_generate!(
         dist = S::Vf32::horizontal_add(dist_simd);
         // remaining
         for i in 0..a.len() {
-            if vb[i] > 0. {
-                dist += (a[i] - b[i]) * (a[i].max(M_MIN) / b[i].max(M_MIN)).ln();
-            }
+            dist += (a[i] - b[i]) * (a[i].max(M_MIN) / b[i].max(M_MIN)).ln();
         }
         dist
     }
