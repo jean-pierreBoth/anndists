@@ -354,9 +354,10 @@ macro_rules! implementHellingerDistance (
             assert_eq!(va.len(), vb.len());
         // RUSTFLAGS = "-C opt-level=3 -C target-cpu=native"
         // to // by rayon
-            let mut dist = va.iter().zip(vb.iter()).map(|t| ((*t.0).sqrt() * (*t.1).sqrt()) as f32).fold(0., |acc , t| (acc + t*t));
-            dist = (1. - dist).sqrt();
-            dist
+            let dist = va.iter().zip(vb.iter()).map(|t| (*t.0 * *t.1).sqrt()).fold(0., |acc , t| (acc + t));
+            // if too far away from >= panic else reset!
+            assert!(dist <= max_normalized_sum(va.len()) as $ty);
+            (1. - dist).max(0.).sqrt() as f32
         } // end of compute
     } // end of impl block
     )  // end of pattern matching
@@ -426,7 +427,7 @@ macro_rules! implementJeffreysDistance (
     impl Distance<$ty> for DistJeffreys {
         fn eval(&self, va:&[$ty], vb: &[$ty]) -> f32 {
         // RUSTFLAGS = "-C opt-level=3 -C target-cpu=native"
-        let dist = va.iter().zip(vb.iter()).map(|t| (*t.0 - *t.1) * ((*t.0).max(M_MIN as f64)/ (*t.1).max(M_MIN as f64)).ln() as f64).fold(0., |acc , t| (acc + t*t));
+        let dist = va.iter().zip(vb.iter()).map(|t| (*t.0 - *t.1) * ((*t.0).max(M_MIN as f64)/ (*t.1).max(M_MIN as f64)).ln() as f64).fold(0., |acc , t| (acc + t));
         dist as f32
         } // end of compute
     } // end of impl block
@@ -1104,6 +1105,12 @@ mod tests {
         println!("dist computed  {:?} , dist exact {:?} ", dist, dist_exact);
         //
         assert!((dist - dist_exact).abs() < 1.0e-5);
+        // same distributions in f64
+        let p_data: Vec<f64> = p_data.iter().map(|x| *x as f64).collect();
+        let q_data: Vec<f64> = q_data.iter().map(|x| *x as f64).collect();
+        let dist = DistHellinger.eval(&p_data, &q_data);
+        assert!((dist - dist_exact).abs() < 1.0e-5);
+        assert!(DistHellinger.eval(&q_data, &q_data) < 1.0e-3);
     }
 
     #[test]
@@ -1131,6 +1138,11 @@ mod tests {
         log::info!("dist eval {:?} dist test{:?} ", dist_eval, dist_test);
         println!("dist eval  {:?} , dist test {:?} ", dist_eval, dist_test);
         assert!(dist_test >= 0.);
+        assert!((dist_eval - dist_test).abs() < 1.0e-5);
+        // same distributions in f64
+        let p_data: Vec<f64> = p_data.iter().map(|x| *x as f64).collect();
+        let q_data: Vec<f64> = q_data.iter().map(|x| *x as f64).collect();
+        let dist_eval = DistJeffreys.eval(&p_data, &q_data);
         assert!((dist_eval - dist_test).abs() < 1.0e-5);
     }
 
