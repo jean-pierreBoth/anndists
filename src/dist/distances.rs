@@ -213,7 +213,8 @@ macro_rules! implementCosDistance(
             let dist:f32;
             let zero:f64 = 0.;
             // to // by rayon
-            let res = va.iter().zip(vb.iter()).map(|t| ((*t.0 * *t.1) as f64, (*t.0 * *t.0) as f64, (*t.1 * *t.1) as f64)).
+            // convert before multiplying : a product of integers can overflow
+            let res = va.iter().zip(vb.iter()).map(|t| (*t.0 as f64, *t.1 as f64)).map(|(a, b)| (a * b, a * a, b * b)).
                 fold((0., 0., 0.), |acc , t| (acc.0 + t.0, acc.1 + t.1, acc.2 + t.2));
             //
             if res.1 > zero && res.2 > zero {
@@ -911,6 +912,26 @@ mod tests {
         }
         let dcos = 1. - prod / (normv1 * normv2).sqrt();
         println!("dist cos avec macro = {:?} ,  avec for {:?}", d1, dcos);
+    }
+
+    // The products do not fit in the type of the vectors.
+    #[test]
+    fn test_cos_large_integers() {
+        let v1: Vec<f64> = vec![300., 400., 65535.];
+        let v2: Vec<f64> = vec![400., 300., 256.];
+        let expected = DistCosine.eval(&v1, &v2);
+
+        let u1: Vec<u16> = v1.iter().map(|x| *x as u16).collect();
+        let u2: Vec<u16> = v2.iter().map(|x| *x as u16).collect();
+        assert!((DistCosine.eval(&u1, &u2) - expected).abs() < 1.0e-6);
+
+        let i1: Vec<i32> = v1.iter().map(|x| -30_000 * *x as i32).collect();
+        let i2: Vec<i32> = v2.iter().map(|x| -30_000 * *x as i32).collect();
+        assert!((DistCosine.eval(&i1, &i2) - expected).abs() < 1.0e-6);
+
+        let l1: Vec<i64> = v1.iter().map(|x| 100_000_000 * *x as i64).collect();
+        let l2: Vec<i64> = v2.iter().map(|x| 100_000_000 * *x as i64).collect();
+        assert!((DistCosine.eval(&l1, &l2) - expected).abs() < 1.0e-6);
     }
 
     #[test]
