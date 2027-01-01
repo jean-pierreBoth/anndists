@@ -8,6 +8,8 @@ use std::simd::{f32x16, u16x32, u32x16, u64x8};
 use std::simd::cmp::SimdPartialEq;
 use std::simd::num::SimdFloat;
 
+use super::distances::max_normalized_sum;
+
 //=====================    DistL1
 
 pub(super) fn distance_l1_f32_simd(va: &[f32], vb: &[f32]) -> f32 {
@@ -87,7 +89,7 @@ pub(super) fn distance_dot_f32_simd_loop(va: &[f32], vb: &[f32]) -> f32 {
     for i in simd_length..va.len() {
         dist += va[i] * vb[i];
     }
-    assert!(dist <= 1.000002);
+    assert!(dist <= max_normalized_sum(va.len()));
     (1. - dist).max(0.)
 }
 
@@ -111,7 +113,7 @@ pub(super) fn distance_dot_f32_simd_iter(va: &[f32], vb: &[f32]) -> f32 {
     for i in simd_length..va.len() {
         dist += va[i] * vb[i];
     }
-    assert!(dist <= 1.000002);
+    assert!(dist <= max_normalized_sum(va.len()));
     (1. - dist).max(0.)
 }
 

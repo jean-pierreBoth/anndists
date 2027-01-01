@@ -213,7 +213,8 @@ macro_rules! implementCosDistance(
             let dist:f32;
             let zero:f64 = 0.;
             // to // by rayon
-            let res = va.iter().zip(vb.iter()).map(|t| ((*t.0 * *t.1) as f64, (*t.0 * *t.0) as f64, (*t.1 * *t.1) as f64)).
+            // convert before multiplying : a product of integers can overflow
+            let res = va.iter().zip(vb.iter()).map(|t| (*t.0 as f64, *t.1 as f64)).map(|(a, b)| (a * b, a * a, b * b)).
                 fold((0., 0., 0.), |acc , t| (acc.0 + t.0, acc.1 + t.1, acc.2 + t.2));
             //
             if res.1 > zero && res.2 > zero {
@@ -270,15 +271,23 @@ macro_rules! implementDotDistance(
     ) // end of matching
 );
 
+/// The sum computed by DistDot and DistHellinger is at most 1 for normalized vectors,
+/// but normalizing and summing n terms in f32 can bring it above 1 by n * f32::EPSILON.
+/// A larger value means that the vectors were not normalized.
+#[inline]
+pub(super) fn max_normalized_sum(n: usize) -> f32 {
+    1.000002 + n as f32 * f32::EPSILON
+}
+
 #[allow(unused)]
 fn scalar_dot_f32(va: &[f32], vb: &[f32]) -> f32 {
-    let dot = 1.
-        - va.iter()
-            .zip(vb.iter())
-            .map(|t| (*t.0 * *t.1))
-            .fold(0., |acc, t| (acc + t));
-    assert!(dot >= -0.000002);
-    dot.max(0.)
+    let dot = va
+        .iter()
+        .zip(vb.iter())
+        .map(|t| (*t.0 * *t.1))
+        .fold(0., |acc, t| (acc + t));
+    assert!(dot <= max_normalized_sum(va.len()));
+    (1. - dot).max(0.)
 }
 
 impl Distance<f32> for DistDot {
@@ -300,7 +309,7 @@ impl Distance<f32> for DistDot {
                         distance_dot_f32_simdeez(va, vb)
                     }
                     else {
-                        scalar_l2_f32(va, vb)
+                        scalar_dot_f32(va, vb)
                     }
                 }
             } else if #[cfg(feature = "stdsimd")] {
@@ -346,9 +355,10 @@ macro_rules! implementHellingerDistance (
             assert_eq!(va.len(), vb.len());
         // RUSTFLAGS = "-C opt-level=3 -C target-cpu=native"
         // to // by rayon
-            let mut dist = va.iter().zip(vb.iter()).map(|t| ((*t.0).sqrt() * (*t.1).sqrt()) as f32).fold(0., |acc , t| (acc + t*t));
-            dist = (1. - dist).sqrt();
-            dist
+            let dist = va.iter().zip(vb.iter()).map(|t| (*t.0 * *t.1).sqrt()).fold(0., |acc , t| (acc + t));
+            // if too far away from >= panic else reset!
+            assert!(dist <= max_normalized_sum(va.len()) as $ty);
+            (1. - dist).max(0.).sqrt() as f32
         } // end of compute
     } // end of impl block
     )  // end of pattern matching
@@ -383,7 +393,7 @@ impl Distance<f32> for DistHellinger {
             .map(|t| ((*t.0) * (*t.1)).sqrt())
             .fold(0., |acc, t| acc + t);
         // if too far away from >= panic else reset!
-        assert!(1. - dist >= -0.000001);
+        assert!(dist <= max_normalized_sum(va.len()));
         dist = (1. - dist).max(0.).sqrt();
         dist
     } // end of eval
@@ -418,7 +428,7 @@ macro_rules! implementJeffreysDistance (
     impl Distance<$ty> for DistJeffreys {
         fn eval(&self, va:&[$ty], vb: &[$ty]) -> f32 {
         // RUSTFLAGS = "-C opt-level=3 -C target-cpu=native"
-        let dist = va.iter().zip(vb.iter()).map(|t| (*t.0 - *t.1) * ((*t.0).max(M_MIN as f64)/ (*t.1).max(M_MIN as f64)).ln() as f64).fold(0., |acc , t| (acc + t*t));
+        let dist = va.iter().zip(vb.iter()).map(|t| (*t.0 - *t.1) * ((*t.0).max(M_MIN as f64)/ (*t.1).max(M_MIN as f64)).ln() as f64).fold(0., |acc , t| (acc + t));
         dist as f32
         } // end of compute
     } // end of impl block
@@ -479,7 +489,8 @@ macro_rules! implementDistJensenShannon (
                         dist += vb[i] * (vb[i]/mean_ab).ln();
                     }
                 }
-                (0.5 * dist).sqrt() as f32
+                // rounding can give a negative sum when va and vb are nearly equal
+                (0.5 * dist).max(0.).sqrt() as f32
             } // end eval
         }  // end impl Distance<$ty>
     )  // end of pattern matching on ty
@@ -904,6 +915,26 @@ mod tests {
         println!("dist cos avec macro = {:?} ,  avec for {:?}", d1, dcos);
     }
 
+    // The products do not fit in the type of the vectors.
+    #[test]
+    fn test_cos_large_integers() {
+        let v1: Vec<f64> = vec![300., 400., 65535.];
+        let v2: Vec<f64> = vec![400., 300., 256.];
+        let expected = DistCosine.eval(&v1, &v2);
+
+        let u1: Vec<u16> = v1.iter().map(|x| *x as u16).collect();
+        let u2: Vec<u16> = v2.iter().map(|x| *x as u16).collect();
+        assert!((DistCosine.eval(&u1, &u2) - expected).abs() < 1.0e-6);
+
+        let i1: Vec<i32> = v1.iter().map(|x| -30_000 * *x as i32).collect();
+        let i2: Vec<i32> = v2.iter().map(|x| -30_000 * *x as i32).collect();
+        assert!((DistCosine.eval(&i1, &i2) - expected).abs() < 1.0e-6);
+
+        let l1: Vec<i64> = v1.iter().map(|x| 100_000_000 * *x as i64).collect();
+        let l2: Vec<i64> = v2.iter().map(|x| 100_000_000 * *x as i64).collect();
+        assert!((DistCosine.eval(&l1, &l2) - expected).abs() < 1.0e-6);
+    }
+
     #[test]
     fn test_dot_distances() {
         let mut v1: Vec<f32> = vec![1.234, -1.678, 1.367];
@@ -928,6 +959,44 @@ mod tests {
             "dot  cos avec prenormalisation  = {:?} ,  avec for {:?}",
             dot, dcos
         );
+    }
+
+    // Rounding can bring the dot product of a normalized vector with itself above 1.
+    #[test]
+    fn test_dot_same_vector() {
+        let mut rng = rand::rng();
+        let between = Uniform::<f32>::try_from(-1.0..1.0).unwrap();
+        for dim in [3, 16, 100, 384, 1536, 4096, 20_000] {
+            for _ in 0..50 {
+                let mut v: Vec<f32> = (0..dim).map(|_| between.sample(&mut rng)).collect();
+                l2_normalize(&mut v);
+                let dist = DistDot.eval(&v, &v);
+                assert!((0. ..1.0e-4).contains(&dist), "dim {dim} dist {dist}");
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_dot_not_normalized() {
+        let v = vec![0.1_f32; 384];
+        DistDot.eval(&v, &v);
+    }
+
+    #[test]
+    fn test_hellinger_same_vector() {
+        let mut rng = rand::rng();
+        let between = Uniform::<f32>::try_from(0.0..1.0).unwrap();
+        for dim in [3, 16, 100, 384, 1536, 4096, 20_000] {
+            for _ in 0..50 {
+                let mut p: Vec<f32> = (0..dim).map(|_| between.sample(&mut rng)).collect();
+                let sum: f32 = p.iter().sum();
+                p.iter_mut().for_each(|x| *x /= sum);
+                // the square root turns a rounding error of 1.e-5 into 3.e-3
+                let dist = DistHellinger.eval(&p, &p);
+                assert!((0. ..1.0e-2).contains(&dist), "dim {dim} dist {dist}");
+            }
+        }
     }
 
     #[test]
@@ -1008,7 +1077,6 @@ mod tests {
     } // end test_dist_ext_float
 
     #[test]
-
     fn test_my_closure() {
         //        use hnsw_rs::dist::Distance;
         let weight = [0.1, 0.8, 0.1];
@@ -1058,6 +1126,12 @@ mod tests {
         println!("dist computed  {:?} , dist exact {:?} ", dist, dist_exact);
         //
         assert!((dist - dist_exact).abs() < 1.0e-5);
+        // same distributions in f64
+        let p_data: Vec<f64> = p_data.iter().map(|x| *x as f64).collect();
+        let q_data: Vec<f64> = q_data.iter().map(|x| *x as f64).collect();
+        let dist = DistHellinger.eval(&p_data, &q_data);
+        assert!((dist - dist_exact).abs() < 1.0e-5);
+        assert!(DistHellinger.eval(&q_data, &q_data) < 1.0e-3);
     }
 
     #[test]
@@ -1086,6 +1160,33 @@ mod tests {
         println!("dist eval  {:?} , dist test {:?} ", dist_eval, dist_test);
         assert!(dist_test >= 0.);
         assert!((dist_eval - dist_test).abs() < 1.0e-5);
+        // same distributions in f64
+        let p_data: Vec<f64> = p_data.iter().map(|x| *x as f64).collect();
+        let q_data: Vec<f64> = q_data.iter().map(|x| *x as f64).collect();
+        let dist_eval = DistJeffreys.eval(&p_data, &q_data);
+        assert!((dist_eval - dist_test).abs() < 1.0e-5);
+    }
+
+    // A null probability must have the same effect wherever it is in the vector.
+    #[test]
+    fn test_jeffreys_zeros() {
+        for length in 2..40 {
+            for zero in 0..length {
+                let p_data = vec![1. / length as f32; length];
+                let mut q_data = vec![1. / (length - 1) as f32; length];
+                q_data[zero] = 0.;
+                let mut dist_test = 0.;
+                for i in 0..length {
+                    dist_test += (p_data[i] - q_data[i])
+                        * (p_data[i].max(M_MIN) / q_data[i].max(M_MIN)).ln();
+                }
+                let dist_eval = DistJeffreys.eval(&p_data, &q_data);
+                assert!(
+                    (dist_eval - dist_test).abs() < 1.0e-4 * dist_test,
+                    "length {length} zero at {zero} : {dist_eval} {dist_test}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1109,6 +1210,20 @@ mod tests {
         //
         log::info!("dist eval {:?} ", dist_eval);
         println!("dist eval  {:?} ", dist_eval);
+    }
+
+    #[test]
+    fn test_jensenshannon_nearly_equal() {
+        let mut rng = rand::rng();
+        let between = Uniform::<f32>::try_from(0.1..1.0).unwrap();
+        for _ in 0..200 {
+            let mut p_data: Vec<f32> = (0..19).map(|_| between.sample(&mut rng)).collect();
+            let sum: f32 = p_data.iter().sum();
+            p_data.iter_mut().for_each(|x| *x /= sum);
+            let q_data: Vec<f32> = p_data.iter().map(|x| x * (1. + f32::EPSILON)).collect();
+            let dist = DistJensenShannon.eval(&p_data, &q_data);
+            assert!((0. ..1.0e-3).contains(&dist), "dist {dist}");
+        }
     }
 
     #[allow(unused)]
